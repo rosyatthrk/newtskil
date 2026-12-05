@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Hand Effects - Camera</title>
-  <!-- MediaPipe Hands -->
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
@@ -98,7 +97,7 @@
 
   <div class="legend">
     <span>Jempol ke Bawah</span> = Hujan + Petir &nbsp;|&nbsp;
-    <span>Finger Love (2 Tangan)</span> = Spam Love &nbsp;|&nbsp;
+    <span>Love 2 Tangan (🫶)</span> = Spam Love &nbsp;|&nbsp;
     <span>Metal (🤘)</span> = Disko + Laser
   </div>
 
@@ -111,11 +110,10 @@
     const statusText = document.getElementById('status');
 
     let currentStream = null;
-    let facingMode = 'user'; // 'user' = kamera depan, 'environment' = kamera belakang
+    let facingMode = 'user';
     let isRunning = false;
     let hands = null;
 
-    // Partikel & State Efek
     const raindrops = Array.from({ length: 140 }, () => ({
       x: Math.random() * 800,
       y: Math.random() * 600,
@@ -124,12 +122,11 @@
     }));
 
     let hearts = [];
-    const HEART_MAX_PARTICLES = 70;
+    const HEART_MAX_PARTICLES = 80;
     let frameCounter = 0;
     let lightningTimer = 0;
     let lightningPoints = [];
 
-    // Inisialisasi MediaPipe Hands
     function initMediaPipe() {
       hands = new Hands({
         locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
@@ -145,7 +142,6 @@
       hands.onResults(onResults);
     }
 
-    // Fungsi Membuka Kamera secara langsung via getUserMedia
     async function startCamera() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         statusText.innerHTML = '❌ Browser tidak mendukung kamera atau halaman belum memakai <b>HTTPS</b>.';
@@ -187,17 +183,10 @@
         }
       } catch (err) {
         startCamBtn.disabled = false;
-        if (err.name === 'NotAllowedError') {
-          statusText.innerHTML = '❌ Izin kamera ditolak. Aktifkan izin kamera di pengaturan ikon gembok browser.';
-        } else if (err.name === 'NotFoundError') {
-          statusText.innerHTML = '❌ Kamera tidak ditemukan di perangkat ini.';
-        } else {
-          statusText.innerHTML = `❌ Gagal membuka kamera: ${err.message}`;
-        }
+        statusText.innerHTML = `❌ Gagal membuka kamera: ${err.message}`;
       }
     }
 
-    // Loop pengiriman frame ke MediaPipe
     async function processVideoFrame() {
       if (!isRunning) return;
       if (videoElement.readyState >= 2 && hands) {
@@ -212,7 +201,7 @@
       startCamera();
     });
 
-    // Deteksi Status Jari
+    // Deteksi Status Jari per Tangan
     function getFingerStates(lm) {
       const indexUp = lm[8].y < lm[6].y;
       const middleUp = lm[12].y < lm[10].y;
@@ -222,13 +211,26 @@
       const thumbDown = (lm[4].y - lm[2].y > 0.08) && (lm[4].y > lm[0].y) && !indexUp && !middleUp && !ringUp && !pinkyUp;
       const isMetal = indexUp && pinkyUp && !middleUp && !ringUp;
       const distThumbIndex = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y);
-      const isFingerLove = distThumbIndex < 0.065 && !middleUp && !ringUp && !pinkyUp;
+      const isFingerLove = distThumbIndex < 0.08 && !middleUp && !ringUp && !pinkyUp;
       const countUp = [indexUp, middleUp, ringUp, pinkyUp].filter(Boolean).length;
 
       return { thumbDown, isMetal, isFingerLove, countUp };
     }
 
-    // Gambar Hati
+    // Deteksi Love Besar 2 Tangan (🫶 seperti di foto: ujung telunjuk bertemu di atas & ujung jempol bertemu di bawah)
+    function checkBigTwoHandHeart(lm1, lm2) {
+      // Jarak antara kedua ujung jari telunjuk (titik 8)
+      const indexDist = Math.hypot(lm1[8].x - lm2[8].x, lm1[8].y - lm2[8].y);
+      // Jarak antara kedua ujung jempol (titik 4)
+      const thumbDist = Math.hypot(lm1[4].x - lm2[4].x, lm1[4].y - lm2[4].y);
+
+      const avgIndexY = (lm1[8].y + lm2[8].y) / 2;
+      const avgThumbY = (lm1[4].y + lm2[4].y) / 2;
+
+      // Kedua ujung telunjuk berdekatan, kedua ujung jempol berdekatan, dan posisi telunjuk berada di atas jempol
+      return indexDist < 0.14 && thumbDist < 0.14 && avgIndexY < avgThumbY;
+    }
+
     function drawHeart(x, y, size, alpha) {
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -245,7 +247,6 @@
       ctx.restore();
     }
 
-    // Buat Jalur Petir Acak
     function generateLightning(W, H) {
       let x = (W * 0.2) + Math.random() * (W * 0.6);
       let y = 0;
@@ -276,8 +277,10 @@
       let anyThumbDown = false;
       let anyMetal = false;
       let fingerLoveCount = 0;
+      let isBigHeart = false;
       let handLabels = [];
-      let fingerTipsForLove = [];
+      let loveSpawnPoints = [];
+      let allMirroredLandmarks = [];
 
       if (results.multiHandLandmarks && results.multiHandedness) {
         for (let i = 0; i < results.multiHandLandmarks.length; i++) {
@@ -287,6 +290,22 @@
             y: p.y,
             z: p.z
           }));
+          allMirroredLandmarks.push(lm);
+        }
+
+        // Cek apakah 2 tangan membentuk Love besar (🫶)
+        if (allMirroredLandmarks.length === 2) {
+          isBigHeart = checkBigTwoHandHeart(allMirroredLandmarks[0], allMirroredLandmarks[1]);
+          if (isBigHeart) {
+            // Titik tengah di dalam rongga hati
+            const centerX = ((allMirroredLandmarks[0][8].x + allMirroredLandmarks[1][8].x + allMirroredLandmarks[0][4].x + allMirroredLandmarks[1][4].x) / 4) * W;
+            const centerY = ((allMirroredLandmarks[0][8].y + allMirroredLandmarks[1][8].y + allMirroredLandmarks[0][4].y + allMirroredLandmarks[1][4].y) / 4) * H;
+            loveSpawnPoints.push({ x: centerX, y: centerY });
+          }
+        }
+
+        for (let i = 0; i < allMirroredLandmarks.length; i++) {
+          const lm = allMirroredLandmarks[i];
           const rawLabel = results.multiHandedness[i].label;
           const label = isMirror
             ? (rawLabel === 'Left' ? 'Kanan' : 'Kiri')
@@ -298,13 +317,14 @@
           if (state.isMetal) anyMetal = true;
           if (state.isFingerLove) {
             fingerLoveCount++;
-            fingerTipsForLove.push({ x: lm[8].x * W, y: lm[8].y * H });
+            loveSpawnPoints.push({ x: lm[8].x * W, y: lm[8].y * H });
           }
 
           let gestureText = `${state.countUp} jari`;
-          if (state.thumbDown) gestureText = 'Jempol bawah';
+          if (isBigHeart) gestureText = 'Love 2 tangan';
+          else if (state.thumbDown) gestureText = 'Jempol bawah';
           else if (state.isMetal) gestureText = 'Metal';
-          else if (state.isFingerLove) gestureText = 'I love 2 tangan';
+          else if (state.isFingerLove) gestureText = 'Finger love';
 
           handLabels.push({
             text: `${label}: ${gestureText}`,
@@ -362,16 +382,16 @@
         }
       }
 
-      // 2. EFEK FINGER LOVE (2 Tangan): Spam Love
-      if (fingerLoveCount >= 1 && frameCounter % 2 === 0 && hearts.length < HEART_MAX_PARTICLES) {
-        for (const pos of fingerTipsForLove) {
-          for (let k = 0; k < 2; k++) {
+      // 2. EFEK LOVE (Love Besar 2 Tangan 🫶 atau Finger Love 2 Tangan 🫰)
+      if ((isBigHeart || fingerLoveCount >= 2) && frameCounter % 2 === 0 && hearts.length < HEART_MAX_PARTICLES) {
+        for (const pos of loveSpawnPoints) {
+          for (let k = 0; k < 3; k++) {
             hearts.push({
-              x: pos.x + (Math.random() - 0.5) * 40,
-              y: pos.y + (Math.random() - 0.5) * 40,
-              vx: (Math.random() - 0.5) * 3.5,
-              vy: -1.5 - Math.random() * 3,
-              size: 16 + Math.random() * 14,
+              x: pos.x + (Math.random() - 0.5) * 60,
+              y: pos.y + (Math.random() - 0.5) * 60,
+              vx: (Math.random() - 0.5) * 4,
+              vy: -1.8 - Math.random() * 3.2,
+              size: 18 + Math.random() * 16,
               life: 1.0
             });
           }
@@ -425,7 +445,7 @@
       ctx.fillRect(0, H - 36, W, 36);
       ctx.fillStyle = '#ffffff';
       ctx.font = '15px sans-serif';
-      ctx.fillText('Jempol bawah=Hujan+Petir | Love=Spam love | Metal=Disko+Laser', 16, H - 13);
+      ctx.fillText('Jempol bawah=Hujan+Petir | Love 2 tangan=Spam love | Metal=Disko+Laser', 16, H - 13);
     }
   </script>
 </body>
