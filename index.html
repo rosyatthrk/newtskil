@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hand Effects - Camera</title>
+  <!-- MediaPipe Hands -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+    body {
+      background: #0d0d12;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+    h2 { margin-bottom: 12px; font-size: 1.25rem; color: #f0f0f5; }
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .btn {
+      background: #ff2a55;
+      color: #fff;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.95rem;
+      font-weight: bold;
+      transition: 0.2s;
+    }
+    .btn:hover { background: #e02047; }
+    .btn:disabled { background: #3a3a4a; cursor: not-allowed; }
+    .btn-secondary {
+      background: #252533;
+      border: 1px solid #3e3e52;
+    }
+    .btn-secondary:hover { background: #343446; }
+    #status {
+      margin-bottom: 10px;
+      font-size: 0.9rem;
+      color: #a0a0b8;
+      text-align: center;
+    }
+    .canvas-container {
+      position: relative;
+      width: 100%;
+      max-width: 720px;
+      aspect-ratio: 4 / 3;
+      background: #000;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+      border: 2px solid #2a2a38;
+    }
+    video { display: none; }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .legend {
+      margin-top: 12px;
+      background: #181822;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      color: #ccc;
+      text-align: center;
+      border: 1px solid #2b2b3b;
+    }
+    .legend span { color: #ff5e7e; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+  <h2>Hand Effects — Trend TikTok</h2>
+
+  <div class="controls">
+    <button class="btn" id="startCamBtn">📷 Buka Kamera</button>
+    <button class="btn btn-secondary" id="switchCamBtn" style="display:none;">🔄 Ganti Kamera</button>
+  </div>
+
+  <div id="status">Klik tombol <b>Buka Kamera</b> lalu izinkan akses kamera di browser.</div>
+
+  <div class="canvas-container">
+    <video id="input_video" playsinline autoplay muted></video>
+    <canvas id="output_canvas" width="800" height="600"></canvas>
+  </div>
+
+  <div class="legend">
+    <span>Jempol ke Bawah</span> = Hujan + Petir &nbsp;|&nbsp;
+    <span>Finger Love (2 Tangan)</span> = Spam Love &nbsp;|&nbsp;
+    <span>Metal (🤘)</span> = Disko + Laser
+  </div>
+
+  <script>
+    const videoElement = document.getElementById('input_video');
+    const canvasElement = document.getElementById('output_canvas');
+    const ctx = canvasElement.getContext('2d');
+    const startCamBtn = document.getElementById('startCamBtn');
+    const switchCamBtn = document.getElementById('switchCamBtn');
+    const statusText = document.getElementById('status');
+
+    let currentStream = null;
+    let facingMode = 'user'; // 'user' = kamera depan, 'environment' = kamera belakang
+    let isRunning = false;
+    let hands = null;
+
+    // Partikel & State Efek
+    const raindrops = Array.from({ length: 140 }, () => ({
+      x: Math.random() * 800,
+      y: Math.random() * 600,
+      len: 12 + Math.random() * 14,
+      speed: 12 + Math.random() * 10
+    }));
+
+    let hearts = [];
+    const HEART_MAX_PARTICLES = 70;
+    let frameCounter = 0;
+    let lightningTimer = 0;
+    let lightningPoints = [];
+
+    // Inisialisasi MediaPipe Hands
+    function initMediaPipe() {
+      hands = new Hands({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+      });
+
+      hands.setOptions({
+        maxNumHands: 2,
+        modelComplexity: 1,
+        minDetectionConfidence: 0.65,
+        minTrackingConfidence: 0.65
+      });
+
+      hands.onResults(onResults);
+    }
+
+    // Fungsi Membuka Kamera secara langsung via getUserMedia
+    async function startCamera() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusText.innerHTML = '❌ Browser tidak mendukung kamera atau halaman belum memakai <b>HTTPS</b>.';
+        return;
+      }
+
+      try {
+        startCamBtn.disabled = true;
+        statusText.textContent = '⏳ Meminta izin kamera...';
+
+        if (currentStream) {
+          currentStream.getTracks().forEach(track => track.stop());
+        }
+
+        currentStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: facingMode,
+            width: { ideal: 800 },
+            height: { ideal: 600 }
+          },
+          audio: false
+        });
+
+        videoElement.srcObject = currentStream;
+        await videoElement.play();
+
+        canvasElement.width = videoElement.videoWidth || 800;
+        canvasElement.height = videoElement.videoHeight || 600;
+
+        if (!hands) initMediaPipe();
+
+        statusText.textContent = '✅ Kamera aktif! Arahkan tanganmu ke kamera.';
+        startCamBtn.style.display = 'none';
+        switchCamBtn.style.display = 'inline-block';
+
+        if (!isRunning) {
+          isRunning = true;
+          processVideoFrame();
+        }
+      } catch (err) {
+        startCamBtn.disabled = false;
+        if (err.name === 'NotAllowedError') {
+          statusText.innerHTML = '❌ Izin kamera ditolak. Aktifkan izin kamera di pengaturan ikon gembok browser.';
+        } else if (err.name === 'NotFoundError') {
+          statusText.innerHTML = '❌ Kamera tidak ditemukan di perangkat ini.';
+        } else {
+          statusText.innerHTML = `❌ Gagal membuka kamera: ${err.message}`;
+        }
+      }
+    }
+
+    // Loop pengiriman frame ke MediaPipe
+    async function processVideoFrame() {
+      if (!isRunning) return;
+      if (videoElement.readyState >= 2 && hands) {
+        await hands.send({ image: videoElement });
+      }
+      requestAnimationFrame(processVideoFrame);
+    }
+
+    startCamBtn.addEventListener('click', startCamera);
+    switchCamBtn.addEventListener('click', () => {
+      facingMode = facingMode === 'user' ? 'environment' : 'user';
+      startCamera();
+    });
+
+    // Deteksi Status Jari
+    function getFingerStates(lm) {
+      const indexUp = lm[8].y < lm[6].y;
+      const middleUp = lm[12].y < lm[10].y;
+      const ringUp = lm[16].y < lm[14].y;
+      const pinkyUp = lm[20].y < lm[18].y;
+
+      const thumbDown = (lm[4].y - lm[2].y > 0.08) && (lm[4].y > lm[0].y) && !indexUp && !middleUp && !ringUp && !pinkyUp;
+      const isMetal = indexUp && pinkyUp && !middleUp && !ringUp;
+      const distThumbIndex = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y);
+      const isFingerLove = distThumbIndex < 0.065 && !middleUp && !ringUp && !pinkyUp;
+      const countUp = [indexUp, middleUp, ringUp, pinkyUp].filter(Boolean).length;
+
+      return { thumbDown, isMetal, isFingerLove, countUp };
+    }
+
+    // Gambar Hati
+    function drawHeart(x, y, size, alpha) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#ff2a55';
+      ctx.beginPath();
+      const topCurveHeight = size * 0.3;
+      ctx.moveTo(x, y + topCurveHeight);
+      ctx.bezierCurveTo(x, y, x - size / 2, y, x - size / 2, y + topCurveHeight);
+      ctx.bezierCurveTo(x - size / 2, y + (size + topCurveHeight) / 2, x, y + (size + topCurveHeight) / 1.3, x, y + size);
+      ctx.bezierCurveTo(x, y + (size + topCurveHeight) / 1.3, x + size / 2, y + (size + topCurveHeight) / 2, x + size / 2, y + topCurveHeight);
+      ctx.bezierCurveTo(x + size / 2, y, x, y, x, y + topCurveHeight);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Buat Jalur Petir Acak
+    function generateLightning(W, H) {
+      let x = (W * 0.2) + Math.random() * (W * 0.6);
+      let y = 0;
+      const pts = [{ x, y }];
+      while (y < H * 0.88) {
+        x += (Math.random() - 0.5) * 70;
+        y += 30 + Math.random() * 40;
+        pts.push({ x, y });
+      }
+      return pts;
+    }
+
+    function onResults(results) {
+      frameCounter++;
+      const W = canvasElement.width;
+      const H = canvasElement.height;
+      const isMirror = facingMode === 'user';
+
+      ctx.save();
+      ctx.clearRect(0, 0, W, H);
+      if (isMirror) {
+        ctx.translate(W, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(results.image, 0, 0, W, H);
+      ctx.restore();
+
+      let anyThumbDown = false;
+      let anyMetal = false;
+      let fingerLoveCount = 0;
+      let handLabels = [];
+      let fingerTipsForLove = [];
+
+      if (results.multiHandLandmarks && results.multiHandedness) {
+        for (let i = 0; i < results.multiHandLandmarks.length; i++) {
+          const rawLm = results.multiHandLandmarks[i];
+          const lm = rawLm.map(p => ({
+            x: isMirror ? 1 - p.x : p.x,
+            y: p.y,
+            z: p.z
+          }));
+          const rawLabel = results.multiHandedness[i].label;
+          const label = isMirror
+            ? (rawLabel === 'Left' ? 'Kanan' : 'Kiri')
+            : (rawLabel === 'Left' ? 'Kiri' : 'Kanan');
+
+          const state = getFingerStates(lm);
+
+          if (state.thumbDown) anyThumbDown = true;
+          if (state.isMetal) anyMetal = true;
+          if (state.isFingerLove) {
+            fingerLoveCount++;
+            fingerTipsForLove.push({ x: lm[8].x * W, y: lm[8].y * H });
+          }
+
+          let gestureText = `${state.countUp} jari`;
+          if (state.thumbDown) gestureText = 'Jempol bawah';
+          else if (state.isMetal) gestureText = 'Metal';
+          else if (state.isFingerLove) gestureText = 'I love 2 tangan';
+
+          handLabels.push({
+            text: `${label}: ${gestureText}`,
+            x: lm[0].x * W,
+            y: Math.min(H - 55, lm[0].y * H + 35)
+          });
+
+          const tips = [4, 8, 12, 16, 20];
+          ctx.fillStyle = '#ff3b30';
+          for (const idx of tips) {
+            ctx.beginPath();
+            ctx.arc(lm[idx].x * W, lm[idx].y * H, 5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // 1. EFEK JEMPOL KE BAWAH: Hujan + Petir
+      if (anyThumbDown) {
+        ctx.fillStyle = 'rgba(15, 22, 36, 0.45)';
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.strokeStyle = 'rgba(190, 220, 255, 0.65)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (const r of raindrops) {
+          ctx.moveTo(r.x, r.y);
+          ctx.lineTo(r.x - 3, r.y + r.len);
+          r.y += r.speed;
+          r.x -= 2;
+          if (r.y > H) { r.y = -20; r.x = Math.random() * W; }
+        }
+        ctx.stroke();
+
+        if (lightningTimer <= 0 && Math.random() < 0.04) {
+          lightningTimer = 6;
+          lightningPoints = generateLightning(W, H);
+        }
+        if (lightningTimer > 0) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+          ctx.fillRect(0, 0, W, H);
+
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 3.5;
+          ctx.shadowColor = '#80d4ff';
+          ctx.shadowBlur = 18;
+          ctx.beginPath();
+          lightningPoints.forEach((pt, idx) => {
+            if (idx === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          });
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+          lightningTimer--;
+        }
+      }
+
+      // 2. EFEK FINGER LOVE (2 Tangan): Spam Love
+      if (fingerLoveCount >= 2 && frameCounter % 2 === 0 && hearts.length < HEART_MAX_PARTICLES) {
+        for (const pos of fingerTipsForLove) {
+          for (let k = 0; k < 2; k++) {
+            hearts.push({
+              x: pos.x + (Math.random() - 0.5) * 40,
+              y: pos.y + (Math.random() - 0.5) * 40,
+              vx: (Math.random() - 0.5) * 3.5,
+              vy: -1.5 - Math.random() * 3,
+              size: 16 + Math.random() * 14,
+              life: 1.0
+            });
+          }
+        }
+      }
+
+      for (let i = hearts.length - 1; i >= 0; i--) {
+        const h = hearts[i];
+        h.x += h.vx;
+        h.y += h.vy;
+        h.life -= 0.018;
+        if (h.life <= 0) {
+          hearts.splice(i, 1);
+        } else {
+          drawHeart(h.x, h.y, h.size, h.life);
+        }
+      }
+
+      // 3. EFEK METAL (🤘): Disko + Laser
+      if (anyMetal) {
+        const hue = (frameCounter * 12) % 360;
+        ctx.fillStyle = `hsla(${hue}, 90%, 50%, 0.22)`;
+        ctx.fillRect(0, 0, W, H);
+
+        const origins = [{ x: 0, y: 0 }, { x: W, y: 0 }];
+        origins.forEach((orig, idx) => {
+          for (let b = 0; b < 4; b++) {
+            const angle = Math.sin(frameCounter * 0.1 + b + idx) * 0.7 + (idx === 0 ? 0.8 : 2.3);
+            const targetX = orig.x + Math.cos(angle) * 950;
+            const targetY = orig.y + Math.sin(angle) * 950;
+            const beamHue = (hue + b * 70) % 360;
+
+            ctx.strokeStyle = `hsla(${beamHue}, 100%, 60%, 0.55)`;
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.moveTo(orig.x, orig.y);
+            ctx.lineTo(targetX, targetY);
+            ctx.stroke();
+          }
+        });
+      }
+
+      // Label Tangan & Bar Bawah
+      ctx.font = 'bold 18px sans-serif';
+      for (const lbl of handLabels) {
+        ctx.fillStyle = '#00ff66';
+        ctx.fillText(lbl.text, Math.max(15, Math.min(W - 220, lbl.x - 60)), lbl.y);
+      }
+
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+      ctx.fillRect(0, H - 36, W, 36);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '15px sans-serif';
+      ctx.fillText('Jempol bawah=Hujan+Petir | Love=Spam love | Metal=Disko+Laser', 16, H - 13);
+    }
+  </script>
+</body>
+</html>
