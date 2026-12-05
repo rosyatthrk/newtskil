@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hand Effects - Camera</title>
+  <title>Hand Effects - Full Skeleton & Blur</title>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
@@ -52,7 +52,7 @@
     .canvas-container {
       position: relative;
       width: 100%;
-      max-width: 720px;
+      max-width: 760px;
       aspect-ratio: 4 / 3;
       background: #000;
       border-radius: 12px;
@@ -71,17 +71,18 @@
       background: #181822;
       padding: 10px 16px;
       border-radius: 8px;
-      font-size: 0.88rem;
+      font-size: 0.85rem;
       color: #ccc;
       text-align: center;
       border: 1px solid #2b2b3b;
+      line-height: 1.5;
     }
     .legend span { color: #ff5e7e; font-weight: bold; }
   </style>
 </head>
 <body>
 
-  <h2>Hand Effects — Trend TikTok</h2>
+  <h2>Hand Effects — Full Skeleton</h2>
 
   <div class="controls">
     <button class="btn" id="startCamBtn">📷 Buka Kamera</button>
@@ -96,9 +97,10 @@
   </div>
 
   <div class="legend">
-    <span>Jempol ke Bawah</span> = Hujan + Petir &nbsp;|&nbsp;
-    <span>Love 2 Tangan (🫶 / 🫰)</span> = Spam Love &nbsp;|&nbsp;
-    <span>Metal (🤘)</span> = Disko + Laser
+    <span>Jempol Bawah</span> = Hujan + Petir &nbsp;|&nbsp;
+    <span>Love (🫶 / 🫰)</span> = Spam Love &nbsp;|&nbsp;
+    <span>Metal (🤘)</span> = Disko + Laser &nbsp;|&nbsp;
+    <span>Peace (✌️)</span> = Foto Kita Blur
   </div>
 
   <script>
@@ -114,18 +116,32 @@
     let isRunning = false;
     let hands = null;
 
-    const raindrops = Array.from({ length: 140 }, () => ({
-      x: Math.random() * 800,
+    // Koneksi 21 titik tulang tangan MediaPipe (persis seperti di video)
+    const HAND_CONNECTIONS = [
+      [0,1],[1,2],[2,3],[3,4],       // Jempol
+      [0,5],[5,6],[6,7],[7,8],       // Telunjuk
+      [5,9],[9,10],[10,11],[11,12],  // Tengah
+      [9,13],[13,14],[14,15],[15,16],// Manis
+      [13,17],[0,17],[17,18],[18,19],[19,20] // Kelingking & telapak
+    ];
+
+    // Partikel Hujan Lebat
+    const raindrops = Array.from({ length: 220 }, () => ({
+      x: Math.random() * 900,
       y: Math.random() * 600,
-      len: 12 + Math.random() * 14,
-      speed: 12 + Math.random() * 10
+      len: 16 + Math.random() * 20,
+      speed: 15 + Math.random() * 14,
+      alpha: 0.35 + Math.random() * 0.5
     }));
 
+    // Partikel Hati & Partikel Disko
     let hearts = [];
-    const HEART_MAX_PARTICLES = 90;
+    const HEART_MAX_PARTICLES = 140;
+    let discoParticles = [];
     let frameCounter = 0;
     let lightningTimer = 0;
-    let lightningPoints = [];
+    let lightningBranches = [];
+    let currentBlur = 0; // Animasi transisi blur halus
 
     function initMediaPipe() {
       hands = new Hands({
@@ -135,8 +151,8 @@
       hands.setOptions({
         maxNumHands: 2,
         modelComplexity: 1,
-        minDetectionConfidence: 0.5, // Diturunkan agar tangan menyatu tetap terdeteksi
-        minTrackingConfidence: 0.5
+        minDetectionConfidence: 0.55,
+        minTrackingConfidence: 0.55
       });
 
       hands.onResults(onResults);
@@ -144,7 +160,7 @@
 
     async function startCamera() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        statusText.innerHTML = '❌ Browser tidak mendukung kamera atau halaman belum memakai <b>HTTPS</b>.';
+        statusText.innerHTML = '❌ Browser tidak mendukung kamera atau belum memakai <b>HTTPS</b>.';
         return;
       }
 
@@ -173,7 +189,7 @@
 
         if (!hands) initMediaPipe();
 
-        statusText.textContent = '✅ Kamera aktif! Arahkan tanganmu ke kamera.';
+        statusText.textContent = '✅ Kamera aktif! Coba gaya: Jempol bawah, Love, Metal, atau Peace (✌️).';
         startCamBtn.style.display = 'none';
         switchCamBtn.style.display = 'inline-block';
 
@@ -201,6 +217,35 @@
       startCamera();
     });
 
+    // Gambar Skeleton Tangan Lengkap (Garis Putih + 21 Titik Merah)
+    function drawHandSkeleton(lm, W, H) {
+      // Garis putih penghubung sendi
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (const [startIdx, endIdx] of HAND_CONNECTIONS) {
+        const p1 = lm[startIdx];
+        const p2 = lm[endIdx];
+        ctx.moveTo(p1.x * W, p1.y * H);
+        ctx.lineTo(p2.x * W, p2.y * H);
+      }
+      ctx.stroke();
+
+      // 21 Titik Merah dengan pinggiran putih tipis
+      for (let i = 0; i < lm.length; i++) {
+        const x = lm[i].x * W;
+        const y = lm[i].y * H;
+        ctx.beginPath();
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ff2626';
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+      }
+    }
+
+    // Deteksi Status Jari & Pose
     function getFingerStates(lm) {
       const indexUp = lm[8].y < lm[6].y;
       const middleUp = lm[12].y < lm[10].y;
@@ -208,39 +253,42 @@
       const pinkyUp = lm[20].y < lm[18].y;
 
       // Jempol ke bawah
-      const thumbDown = (lm[4].y - lm[2].y > 0.08) && (lm[4].y > lm[0].y) && !indexUp && !middleUp && !ringUp && !pinkyUp;
+      const thumbDown = (lm[4].y - lm[2].y > 0.075) && (lm[4].y > lm[0].y) && !indexUp && !middleUp && !ringUp && !pinkyUp;
 
-      // Metal (🤘)
+      // Metal (🤘): Telunjuk & Kelingking naik, Tengah & Manis turun
       const isMetal = indexUp && pinkyUp && !middleUp && !ringUp;
+
+      // Peace (✌️): Telunjuk & Tengah naik membentuk V, Manis & Kelingking turun
+      const isPeace = indexUp && middleUp && !ringUp && !pinkyUp;
 
       // Finger Heart kecil (🫰)
       const distThumbIndex = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y);
-      const isFingerLove = distThumbIndex < 0.08 && !middleUp && !ringUp && !pinkyUp;
+      const isFingerLove = distThumbIndex < 0.085 && !middleUp && !ringUp && !pinkyUp;
 
       const countUp = [indexUp, middleUp, ringUp, pinkyUp].filter(Boolean).length;
-      return { thumbDown, isMetal, isFingerLove, countUp };
+      return { thumbDown, isMetal, isPeace, isFingerLove, countUp };
     }
 
-    // Deteksi Love Besar 2 Tangan (🫶) — Toleransi diperlebar
+    // Deteksi Love Besar 2 Tangan (🫶)
     function checkBigTwoHandHeart(lm1, lm2) {
-      // Jarak kedua telunjuk (titik 8) atau ruas tengah telunjuk (titik 7)
       const tipIndexDist = Math.hypot(lm1[8].x - lm2[8].x, lm1[8].y - lm2[8].y);
       const dipIndexDist = Math.hypot(lm1[7].x - lm2[7].x, lm1[7].y - lm2[7].y);
       const minIndexDist = Math.min(tipIndexDist, dipIndexDist);
 
-      // Jarak kedua jempol (titik 4) atau ruas jempol (titik 3)
       const tipThumbDist = Math.hypot(lm1[4].x - lm2[4].x, lm1[4].y - lm2[4].y);
       const ipThumbDist = Math.hypot(lm1[3].x - lm2[3].x, lm1[3].y - lm2[3].y);
       const minThumbDist = Math.min(tipThumbDist, ipThumbDist);
 
-      // Syarat: kedua telunjuk berdekatan (< 0.22) DAN kedua jempol berdekatan (< 0.22)
       return minIndexDist < 0.22 && minThumbDist < 0.22;
     }
 
-    function drawHeart(x, y, size, alpha) {
+    // Gambar Hati Meriah dengan Kilau
+    function drawHeart(x, y, size, alpha, color) {
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = '#ff2a55';
+      ctx.fillStyle = color;
+      ctx.shadowColor = 'rgba(255, 40, 90, 0.6)';
+      ctx.shadowBlur = 8;
       ctx.beginPath();
       const topCurveHeight = size * 0.3;
       ctx.moveTo(x, y + topCurveHeight);
@@ -253,16 +301,32 @@
       ctx.restore();
     }
 
-    function generateLightning(W, H) {
-      let x = (W * 0.2) + Math.random() * (W * 0.6);
+    // Buat Petir Bercabang
+    function generateLightningBranches(W, H) {
+      let x = (W * 0.15) + Math.random() * (W * 0.7);
       let y = 0;
-      const pts = [{ x, y }];
-      while (y < H * 0.88) {
-        x += (Math.random() - 0.5) * 70;
-        y += 30 + Math.random() * 40;
-        pts.push({ x, y });
+      const mainBolt = [{ x, y }];
+      const branches = [];
+
+      while (y < H * 0.9) {
+        x += (Math.random() - 0.5) * 85;
+        y += 28 + Math.random() * 40;
+        mainBolt.push({ x, y });
+
+        // Tambah cabang petir kecil
+        if (Math.random() < 0.35) {
+          let bx = x;
+          let by = y;
+          const branch = [{ x: bx, y: by }];
+          for (let s = 0; s < 4; s++) {
+            bx += (Math.random() - 0.5) * 70;
+            by += 25 + Math.random() * 30;
+            branch.push({ x: bx, y: by });
+          }
+          branches.push(branch);
+        }
       }
-      return pts;
+      return { mainBolt, branches };
     }
 
     function onResults(results) {
@@ -271,23 +335,16 @@
       const H = canvasElement.height;
       const isMirror = facingMode === 'user';
 
-      ctx.save();
-      ctx.clearRect(0, 0, W, H);
-      if (isMirror) {
-        ctx.translate(W, 0);
-        ctx.scale(-1, 1);
-      }
-      ctx.drawImage(results.image, 0, 0, W, H);
-      ctx.restore();
-
       let anyThumbDown = false;
       let anyMetal = false;
+      let anyPeace = false;
       let fingerLoveCount = 0;
       let isBigHeart = false;
       let handLabels = [];
       let loveSpawnPoints = [];
       let allMirroredLandmarks = [];
 
+      // Proses landmark tangan terlebih dahulu agar kita tahu apakah harus mengaktifkan efek Blur (✌️)
       if (results.multiHandLandmarks && results.multiHandedness) {
         for (let i = 0; i < results.multiHandLandmarks.length; i++) {
           const rawLm = results.multiHandLandmarks[i];
@@ -299,7 +356,6 @@
           allMirroredLandmarks.push(lm);
         }
 
-        // Cek Love Besar 2 Tangan (🫶)
         if (allMirroredLandmarks.length === 2) {
           isBigHeart = checkBigTwoHandHeart(allMirroredLandmarks[0], allMirroredLandmarks[1]);
           if (isBigHeart) {
@@ -320,85 +376,114 @@
 
           if (state.thumbDown) anyThumbDown = true;
           if (state.isMetal) anyMetal = true;
+          if (state.isPeace) anyPeace = true;
           if (state.isFingerLove) {
             fingerLoveCount++;
             loveSpawnPoints.push({ x: lm[8].x * W, y: lm[8].y * H });
           }
 
           let gestureText = `${state.countUp} jari`;
-          if (isBigHeart) gestureText = 'Love 2 tangan ❤️';
+          if (isBigHeart) gestureText = 'Love 2 tangan';
           else if (state.thumbDown) gestureText = 'Jempol bawah';
           else if (state.isMetal) gestureText = 'Metal';
-          else if (state.isFingerLove) gestureText = 'Finger love ❤️';
+          else if (state.isPeace) gestureText = 'Peace (Blur)';
+          else if (state.isFingerLove) gestureText = 'Love 2 tangan';
 
           handLabels.push({
             text: `${label}: ${gestureText}`,
             x: lm[0].x * W,
-            y: Math.min(H - 55, lm[0].y * H + 35)
+            y: Math.min(H - 55, lm[0].y * H + 38)
           });
-
-          // Gambar titik ujung jari (warna hijau kalau sedang Love)
-          const tips = [4, 8, 12, 16, 20];
-          ctx.fillStyle = (isBigHeart || state.isFingerLove) ? '#00ff66' : '#ff3b30';
-          for (const idx of tips) {
-            ctx.beginPath();
-            ctx.arc(lm[idx].x * W, lm[idx].y * H, 6, 0, Math.PI * 2);
-            ctx.fill();
-          }
         }
       }
 
-      // 1. EFEK JEMPOL KE BAWAH: Hujan + Petir
+      // Transisi halus untuk efek Blur saat Peace (✌️)
+      const targetBlur = anyPeace ? 16 : 0;
+      currentBlur += (targetBlur - currentBlur) * 0.25;
+
+      // Gambar Video Kamera (dengan filter blur jika Peace aktif)
+      ctx.save();
+      ctx.clearRect(0, 0, W, H);
+      if (currentBlur > 0.5) {
+        ctx.filter = `blur(${currentBlur.toFixed(1)}px) brightness(0.92)`;
+      }
+      if (isMirror) {
+        ctx.translate(W, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(results.image, 0, 0, W, H);
+      ctx.restore();
+
+      // Nuansa estetik lembut saat mode Blur (✌️) aktif
+      if (anyPeace) {
+        ctx.fillStyle = 'rgba(255, 235, 245, 0.12)';
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      // 1. EFEK JEMPOL KE BAWAH: Hujan Deras + Petir Bercabang Meriah
       if (anyThumbDown) {
-        ctx.fillStyle = 'rgba(15, 22, 36, 0.45)';
+        ctx.fillStyle = 'rgba(10, 18, 32, 0.48)';
         ctx.fillRect(0, 0, W, H);
 
-        ctx.strokeStyle = 'rgba(190, 220, 255, 0.65)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
         for (const r of raindrops) {
+          ctx.strokeStyle = `rgba(200, 230, 255, ${r.alpha})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
           ctx.moveTo(r.x, r.y);
-          ctx.lineTo(r.x - 3, r.y + r.len);
-          r.y += r.speed;
-          r.x -= 2;
-          if (r.y > H) { r.y = -20; r.x = Math.random() * W; }
-        }
-        ctx.stroke();
+          ctx.lineTo(r.x - 4, r.y + r.len);
+          ctx.stroke();
 
-        if (lightningTimer <= 0 && Math.random() < 0.04) {
-          lightningTimer = 6;
-          lightningPoints = generateLightning(W, H);
+          r.y += r.speed;
+          r.x -= 3;
+          if (r.y > H) { r.y = -25; r.x = Math.random() * (W + 100); }
+        }
+
+        if (lightningTimer <= 0 && Math.random() < 0.06) {
+          lightningTimer = 7;
+          lightningBranches = generateLightningBranches(W, H);
         }
         if (lightningTimer > 0) {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+          ctx.fillStyle = 'rgba(230, 245, 255, 0.28)';
           ctx.fillRect(0, 0, W, H);
 
           ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 3.5;
-          ctx.shadowColor = '#80d4ff';
-          ctx.shadowBlur = 18;
+          ctx.lineWidth = 4;
+          ctx.shadowColor = '#66ccff';
+          ctx.shadowBlur = 22;
           ctx.beginPath();
-          lightningPoints.forEach((pt, idx) => {
+          lightningBranches.mainBolt.forEach((pt, idx) => {
             if (idx === 0) ctx.moveTo(pt.x, pt.y);
             else ctx.lineTo(pt.x, pt.y);
           });
           ctx.stroke();
+
+          ctx.lineWidth = 2;
+          for (const br of lightningBranches.branches) {
+            ctx.beginPath();
+            br.forEach((pt, idx) => {
+              if (idx === 0) ctx.moveTo(pt.x, pt.y);
+              else ctx.lineTo(pt.x, pt.y);
+            });
+            ctx.stroke();
+          }
           ctx.shadowBlur = 0;
           lightningTimer--;
         }
       }
 
-      // 2. EFEK LOVE (Love Besar 2 Tangan 🫶 atau Finger Love 🫰 cukup 1 atau 2 tangan)
-      if ((isBigHeart || fingerLoveCount >= 1) && frameCounter % 2 === 0 && hearts.length < HEART_MAX_PARTICLES) {
+      // 2. EFEK LOVE: Spam Love Meriah Penuh Layar
+      if ((isBigHeart || fingerLoveCount >= 1) && hearts.length < HEART_MAX_PARTICLES) {
+        const heartColors = ['#ff1e42', '#ff4d6d', '#ff0a37', '#ff758f'];
         for (const pos of loveSpawnPoints) {
-          for (let k = 0; k < 3; k++) {
+          for (let k = 0; k < 4; k++) {
             hearts.push({
-              x: pos.x + (Math.random() - 0.5) * 70,
-              y: pos.y + (Math.random() - 0.5) * 70,
-              vx: (Math.random() - 0.5) * 4,
-              vy: -1.8 - Math.random() * 3.5,
-              size: 18 + Math.random() * 18,
-              life: 1.0
+              x: pos.x + (Math.random() - 0.5) * 140,
+              y: pos.y + (Math.random() - 0.5) * 100,
+              vx: (Math.random() - 0.5) * 6,
+              vy: -2.2 - Math.random() * 4.5,
+              size: 16 + Math.random() * 22,
+              life: 1.0,
+              color: heartColors[Math.floor(Math.random() * heartColors.length)]
             });
           }
         }
@@ -408,57 +493,83 @@
         const h = hearts[i];
         h.x += h.vx;
         h.y += h.vy;
-        h.life -= 0.018;
+        h.life -= 0.015;
         if (h.life <= 0) {
           hearts.splice(i, 1);
         } else {
-          drawHeart(h.x, h.y, h.size, h.life);
+          drawHeart(h.x, h.y, h.size, h.life, h.color);
         }
       }
 
-      // 3. EFEK METAL (🤘): Disko + Laser
+      // 3. EFEK METAL (🤘): Disko + Laser Meriah
       if (anyMetal) {
-        const hue = (frameCounter * 12) % 360;
-        ctx.fillStyle = `hsla(${hue}, 90%, 50%, 0.22)`;
+        const hue = (frameCounter * 16) % 360;
+        ctx.fillStyle = `hsla(${hue}, 95%, 50%, 0.25)`;
         ctx.fillRect(0, 0, W, H);
 
-        const origins = [{ x: 0, y: 0 }, { x: W, y: 0 }];
+        // Sinar laser dari 3 titik atas (kiri, tengah, kanan)
+        const origins = [{ x: 0, y: 0 }, { x: W / 2, y: 0 }, { x: W, y: 0 }];
         origins.forEach((orig, idx) => {
-          for (let b = 0; b < 4; b++) {
-            const angle = Math.sin(frameCounter * 0.1 + b + idx) * 0.7 + (idx === 0 ? 0.8 : 2.3);
-            const targetX = orig.x + Math.cos(angle) * 950;
-            const targetY = orig.y + Math.sin(angle) * 950;
-            const beamHue = (hue + b * 70) % 360;
+          for (let b = 0; b < 5; b++) {
+            const angle = Math.sin(frameCounter * 0.14 + b + idx) * 0.85 + 1.57;
+            const targetX = orig.x + Math.cos(angle) * 1000;
+            const targetY = orig.y + Math.sin(angle) * 1000;
+            const beamHue = (hue + b * 65 + idx * 40) % 360;
 
-            ctx.strokeStyle = `hsla(${beamHue}, 100%, 60%, 0.55)`;
-            ctx.lineWidth = 6;
+            ctx.strokeStyle = `hsla(${beamHue}, 100%, 60%, 0.65)`;
+            ctx.lineWidth = 7;
             ctx.beginPath();
             ctx.moveTo(orig.x, orig.y);
             ctx.lineTo(targetX, targetY);
             ctx.stroke();
           }
         });
+
+        // Tambah percikan lampu disko
+        if (discoParticles.length < 60) {
+          discoParticles.push({
+            x: Math.random() * W,
+            y: Math.random() * H,
+            r: 4 + Math.random() * 10,
+            hue: Math.random() * 360,
+            life: 1.0
+          });
+        }
       }
 
-      // Info jumlah tangan terdeteksi di pojok kiri atas
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-      ctx.fillRect(10, 10, 195, 30);
-      ctx.fillStyle = allMirroredLandmarks.length === 2 ? '#00ff66' : '#ffcc00';
-      ctx.font = 'bold 14px sans-serif';
-      ctx.fillText(`Tangan terdeteksi: ${allMirroredLandmarks.length}/2`, 20, 30);
+      for (let i = discoParticles.length - 1; i >= 0; i--) {
+        const p = discoParticles[i];
+        p.life -= 0.04;
+        if (p.life <= 0) {
+          discoParticles.splice(i, 1);
+        } else {
+          ctx.save();
+          ctx.globalAlpha = p.life;
+          ctx.fillStyle = `hsl(${p.hue}, 100%, 65%)`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
 
-      // Label Tangan & Bar Bawah
+      // Gambar Skeleton Tangan Lengkap (Garis Putih + 21 Titik Merah) di lapisan atas agar tetap tajam
+      for (const lm of allMirroredLandmarks) {
+        drawHandSkeleton(lm, W, H);
+      }
+
+      // Label Tangan Hijau & Bar Status Bawah (persis seperti tampilan di video)
       ctx.font = 'bold 18px sans-serif';
       for (const lbl of handLabels) {
         ctx.fillStyle = '#00ff66';
-        ctx.fillText(lbl.text, Math.max(15, Math.min(W - 220, lbl.x - 60)), lbl.y);
+        ctx.fillText(lbl.text, Math.max(15, Math.min(W - 220, lbl.x - 65)), lbl.y);
       }
 
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
       ctx.fillRect(0, H - 36, W, 36);
       ctx.fillStyle = '#ffffff';
-      ctx.font = '15px sans-serif';
-      ctx.fillText('Jempol bawah=Hujan+Petir | Love 2 tangan=Spam love | Metal=Disko+Laser', 16, H - 13);
+      ctx.font = '14px sans-serif';
+      ctx.fillText('Jempol bawah=Hujan+Petir | Love=Spam love | Metal=Disko+Laser | Peace=Blur', 16, H - 13);
     }
   </script>
 </body>
