@@ -363,7 +363,7 @@
       }
 
       // 2. EFEK FINGER LOVE (2 Tangan): Spam Love
-      if (fingerLoveCount >= 2 && frameCounter % 2 === 0 && hearts.length < HEART_MAX_PARTICLES) {
+      if (fingerLoveCount >= 1 && frameCounter % 2 === 0 && hearts.length < HEART_MAX_PARTICLES) {
         for (const pos of fingerTipsForLove) {
           for (let k = 0; k < 2; k++) {
             hearts.push({
